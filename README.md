@@ -118,7 +118,7 @@ The HUD has a dock at the bottom; each page slides up as a sheet. Leave it alone
 
 ## Install
 
-You need macOS 14 or later, Node.js 20+, and the Xcode command line tools (`xcode-select --install`). Python 3.10+ is optional, for the Kokoro voice.
+You need macOS 14 or later, Node.js 20+, the Xcode command line tools (`xcode-select --install`), and ffmpeg for the voice (`brew install ffmpeg`). Python 3.10+ is optional, for the Kokoro voice.
 
 ```sh
 git clone https://github.com/ashwinsingh2007/J.A.R.V.I.S.git jarvis && cd jarvis
@@ -138,7 +138,7 @@ Without a signing identity, `./build.sh` signs ad hoc, so every build looks new 
 
 | Say | What happens |
 |---|---|
-| “Jarvis, wake up” | It starts listening; every sentence is a command |
+| “Jarvis, wake up” | It starts listening; every sentence is a command. It also starts awake, unless **Settings › General › Start awake** is off |
 | “Switch to FRIDAY” | Another assistant takes over |
 | “Friday, fix the build” | That agent gets the job, on its harness |
 | “What's the status?” | What the background job is doing now |

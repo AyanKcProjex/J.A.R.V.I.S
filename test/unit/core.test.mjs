@@ -375,3 +375,87 @@ test('ElevenLabs picked without a key falls back, and a key saved later applies 
   p.applySettings(['elevenLabsApiKey']);
   assert.equal(reconfigured, 0);
 });
+
+/** An orchestrator on stubs, wired and started, whose ears are ready when the test says so. */
+function startedWith(over = {}, withVoice = true) {
+  const { Orchestrator } = require('../../src/main/orchestrator');
+  const { Wake } = require('../../src/main/wake');
+  const EventEmitter = require('node:events');
+  const said = [], modes = [], asked = [];
+  const part = (o = {}) => Object.assign(new EventEmitter(), { start() {}, watch() {}, scan() {}, loadDirectory() {}, stop() {} }, o);
+  const cfg = { ...C.DEFAULTS, morningBriefing: false, ...over };
+  const ears = part({ setAwake() {}, reset() {}, armed() {}, mute() {} });
+  const brain = part({ warmUp() {}, cancel() {}, ask: (p) => asked.push(p), isBusy: false });
+  const o = Object.assign(Object.create(Orchestrator.prototype), {
+    cfg, ears, brain, wake: new Wake(cfg, ears), _state: 'booting', muted: false, disabled: false, source: { kind: 'voice' },
+    pendingNotices: [], proactiveQueue: [], harnessApprovals: [], progress: new Map(), pro: {},
+    speaker: part({ speak: (s) => said.push(s), isSpeaking: false }), audio: { chime() {} }, hud: part({ send: (k, v) => { if (k === 'mode') modes.push(v); }, sendRaw() {} }),
+    radar: part(), monitor: part(), inbox: part(), memory: part(), scheduler: part(), music: part({ duck() {} }), youtube: part({ duck() {} }),
+    sendStats() {}, sendConversation() {}, sendMusicStations() {}, updateEcho() {},
+  });
+  o.wire();
+  o.start(withVoice);
+  return { o, ears, brain, said, modes, asked };
+}
+
+test('starts awake once the ears are ready, and sleep and "wake up" work as before', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const { o, ears, said, modes } = startedWith();
+  assert.equal(o.awake, false, 'not before it can hear');
+  ears.emit('ready');
+  assert.equal(o.awake, true);
+  assert.equal(o.state, 'idle');
+  assert.deepEqual(modes, [{ conversation: true }]);
+  assert.deepEqual(said, ["Online, sir. I'm listening."]);
+  o.handle('go to sleep', { kind: 'voice' });
+  assert.equal(o.awake, false);
+  ears.emit('ready');
+  assert.equal(o.awake, false, 'the ears restarting never wakes it');
+  o.handle('wake up', { kind: 'voice' });
+  assert.equal(o.awake, true);
+  assert.equal(said.at(-1), 'Yes, sir?');
+});
+
+test('with startAwake off it starts asleep and says how to wake it', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const { o, ears, said } = startedWith({ startAwake: false });
+  ears.emit('ready');
+  assert.equal(o.awake, false);
+  assert.deepEqual(said, ['Online, sir. Say wake up when you need me.']);
+});
+
+test('starting awake respects the greeting setting, standby, and a start without the mic', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const quiet = startedWith({ greetOnStart: false });
+  quiet.ears.emit('ready');
+  assert.equal(quiet.o.awake, true);
+  assert.deepEqual(quiet.said, []);
+  const standby = startedWith();
+  standby.o.setStandby(true);
+  standby.ears.emit('ready');
+  assert.equal(standby.o.awake, false);
+  assert.deepEqual(standby.said, []);
+  const terminal = startedWith({}, false);
+  terminal.o.startVoice();
+  terminal.ears.emit('ready');
+  assert.equal(terminal.o.awake, false);
+});
+
+test('a line typed while starting is not cut off when it wakes', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const { o, ears, brain, said, asked } = startedWith();
+  brain.cancel = () => assert.fail('the typed line was cancelled');
+  o.handle('what time is it', { kind: 'typed' });
+  assert.equal(asked.length, 1);
+  brain.isBusy = true;
+  ears.emit('ready');
+  assert.equal(o.awake, true);
+  assert.equal(o.state, 'thinking');
+  assert.deepEqual(said, []);
+});
+
+test('startAwake is on unless it is switched off', () => {
+  assert.equal(C.sanitize({ ...C.DEFAULTS }).startAwake, true);
+  assert.equal(C.sanitize({ ...C.DEFAULTS, startAwake: 'junk' }).startAwake, true);
+  assert.equal(C.sanitize({ ...C.DEFAULTS, startAwake: false }).startAwake, false);
+});

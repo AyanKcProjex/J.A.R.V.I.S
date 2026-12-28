@@ -203,10 +203,20 @@ class Orchestrator extends EventEmitter {
     this.ears.on('level', (l) => { if (this._state === 'listening' && hud.visible !== false) hud.send('mic', { level: l }); });
     this.ears.on('error', (msg) => { hud.send('notice', { text: msg }); if (/permission/i.test(msg)) { this.state = 'error'; hud.send('reply', { text: msg, error: true }); } });
     this.ears.on('ready', () => {
-      if (this._state !== 'booting') return;
-      this.state = 'idle';
-      hud.send('boot', { ok: true });
-      if (this.cfg.greetOnStart) speaker.speak(`Online, ${this.cfg.honorific}. Say wake up when you need me.`);
+      const starting = this.starting;      // only the first time: later ones are the ears restarting
+      this.starting = false;
+      const booting = this._state === 'booting';
+      if (booting) {
+        this.state = 'idle';
+        hud.send('boot', { ok: true });
+      }
+      if (starting && this.cfg.startAwake && !this.awake && !this.muted && !this.disabled) {
+        // A line typed (or a reminder spoken) while starting goes on undisturbed.
+        if (this.isIdle) this.wakeUp(this.cfg.greetOnStart ? `Online, ${this.cfg.honorific}. I'm listening.` : '');
+        else this.converse();
+        return;
+      }
+      if (booting && this.cfg.greetOnStart) speaker.speak(`Online, ${this.cfg.honorific}. Say wake up when you need me.`);
     });
 
     this.wireBrain(brain);
@@ -553,6 +563,7 @@ class Orchestrator extends EventEmitter {
     if (this.brain.contextInfo) this.hud.sendRaw('context', this.brain.contextInfo());
     setInterval(() => this.checkInTick(), Number(process.env.JARVIS_TEST_CHECKIN_TICK_MS) || 60000);
     this.voiceOn = withVoice;
+    this.starting = withVoice;
     if (withVoice) this.ears.start();
     else { this.state = 'idle'; this.hud.send('boot', { ok: true }); }
   }
@@ -868,6 +879,22 @@ class Orchestrator extends EventEmitter {
     }
   }
 
+  /** Awake: every sentence is a command, until "sleep". */
+  converse() {
+    this.wake.setConversation(true);
+    this.hud.send('mode', { conversation: true });
+  }
+
+  /** "Wake up", or the end of the start (startAwake): the morning briefing if it's due, else the greeting. */
+  wakeUp(greeting) {
+    this.speaker.stop();          // cut off the greeting or whatever was playing
+    this.converse();
+    this.audio.chime();
+    if (this.briefingDue()) { this.finishedTurn(); this.briefing(); return; }
+    if (greeting) this.speaker.speak(greeting);
+    this.finishedTurn();
+  }
+
   interrupt() {
     this.speaker.stop();
     this.brain.cancel();
@@ -1043,15 +1070,7 @@ class Orchestrator extends EventEmitter {
     if (t.startsWith('thank')) return () => { this.interrupt(); this.speaker.speak(`Always, ${this.cfg.honorific}.`); };
     if (t.includes('new conversation') || t.includes('start over') || t.includes('forget everything')) return () => { this.newConversation(); done(); };
     if (matches(t, WAKE_PHRASES)) {
-      return () => {
-        this.speaker.stop();          // cut off the greeting or whatever was playing
-        this.wake.setConversation(true);
-        this.hud.send('mode', { conversation: true });
-        this.audio.chime();
-        if (this.briefingDue()) { done(); this.briefing(); return; }
-        this.speaker.speak(`Yes, ${this.cfg.honorific}?`);
-        done();
-      };
+      return () => this.wakeUp(`Yes, ${this.cfg.honorific}?`);
     }
     const yt = /^(?:play|put on|open)\s+(.+?)\s+(?:on|from)\s+youtube$/.exec(t);
     if (yt) return () => { this.youtube.playQuery(yt[1]); this.speaker.speak(`Playing ${yt[1]} on YouTube, ${this.cfg.honorific}.`); done(); };

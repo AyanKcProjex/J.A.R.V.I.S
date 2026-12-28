@@ -23,7 +23,9 @@ function check(name, ok, detail = '') {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The tests wake JARVIS themselves, so it starts asleep unless one asks for startAwake.
 function makeState(config) {
+  if (config) config = { startAwake: false, ...config };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-e2e-'));
   if (config) fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2));
   return dir;
@@ -586,7 +588,13 @@ async function testVoice() {
 
 async function testHud() {
   console.log('\nHUD CONTROLS');
-  const s = await launch(makeState({ onboarded: true, brainProvider: 'claude-code', ttsEngine: 'native' }));
+  const state = makeState({ onboarded: true, brainProvider: 'claude-code', ttsEngine: 'native' });
+  // Two skills of JARVIS's own, so the skills checks also run on a Mac that has none.
+  for (const n of ['e2e-one', 'e2e-two']) {
+    fs.mkdirSync(path.join(state, 'skills', n), { recursive: true });
+    fs.writeFileSync(path.join(state, 'skills', n, 'SKILL.md'), `---\nname: ${n}\ndescription: A skill for the tests.\n---\nNothing to do.\n`);
+  }
+  const s = await launch(state);
   const hud = await windowByUrl(s.app, /hud\/index\.html/, 20000);
   check('HUD opens', hud);
   if (!hud) { await s.app.close(); return; }
@@ -720,6 +728,11 @@ async function testHud() {
 
   // Editable settings: saved, clamped and applied without a restart
   await hud.click('#nav a[data-view="settings"]');
+  await hud.click('#setnav [data-section="general"]');
+  check('"Start awake" shows as saved (off)', await hud.evaluate(() => document.querySelector('[data-key="startAwake"]').checked) === false);
+  await hud.click('label:has([data-key="startAwake"])');
+  await sleep(500);
+  check('"Start awake" can be switched on', s.config().startAwake === true);
   check('settings show the saved voice engine', await hud.evaluate(() => document.querySelector('[data-key="ttsEngine"]').value) === 'native');
   await hud.click('#nav a[data-view="agents"]');
   await hud.waitForFunction(() => document.getElementById('ag-native').options.length > 3, null, { timeout: 8000 }).catch(() => {});
@@ -1030,6 +1043,20 @@ async function testHud() {
   check('closing the HUD keeps the app running', s.app.windows().length > 0);
 
   await s.app.close();
+
+  // Started awake: no wake phrase needed, and the HUD says so. "Sleep" still puts it to sleep.
+  const a = await launch(makeState({ onboarded: true, brainProvider: 'claude-code', ttsEngine: 'native', morningBriefing: false, startAwake: true }));
+  const ah = await windowByUrl(a.app, /hud\/index\.html/, 20000);
+  check('starts awake once the ears are ready', !!(await a.waitLog(/ears: ready[\s\S]*conversation mode on/, 15000)));
+  // The greeting is spoken first; what is said over it is ignored.
+  await a.waitLog(/timing: native synth/, 15000);
+  await ah.waitForFunction(() => document.body.dataset.state === 'speaking', null, { timeout: 8000 }).catch(() => {});
+  await a.quiet(ah);
+  check('the HUD shows AWAKE', await text(ah, '#st-state') === 'AWAKE', await text(ah, '#st-state'));
+  const am = a.mark();
+  await a.say('go to sleep');
+  check('"go to sleep" still works after starting awake', !!(await a.waitLog(/conversation mode off/, 8000, am)));
+  await a.app.close();
 }
 
 // ---------------------------------------------------------------------------
