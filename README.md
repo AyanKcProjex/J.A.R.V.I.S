@@ -138,7 +138,7 @@ Without a signing identity, `./build.sh` signs ad hoc, so every build looks new 
 
 | Say | What happens |
 |---|---|
-| “Jarvis, wake up” | It starts listening; every sentence is a command |
+| “Jarvis, wake up” | It starts listening; every sentence is a command. It also starts awake, unless **Settings › General › Start awake** is off |
 | “Switch to FRIDAY” | Another assistant takes over |
 | “Friday, fix the build” | That agent gets the job, on its harness |
 | “What's the status?” | What the background job is doing now |

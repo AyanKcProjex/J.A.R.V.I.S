@@ -30,9 +30,10 @@ const DEFAULTS = {
   agentModel: 'opus',             // model for the background worker
   worker: 'claude-code',          // the background worker when the brain isn't Claude Code: claude-code | off
   screenControl: true,
-  greetOnStart: true,             // "Online, sir. Say wake up when you need me." at start
+  startAwake: true,               // awake once the voice and hearing are ready; off: asleep until "wake up"
+  greetOnStart: true,             // "Online, sir. I'm listening." at start (asleep: "Say wake up when you need me.")
   autoHide: true,                 // HOME hides its panels after a few idle seconds, leaving the reactor
-  morningBriefing: true,          // briefing on the first "wake up" of the morning
+  morningBriefing: true,          // briefing the first time it wakes (or starts awake) in the morning
   checkIns: 'sometimes',          // proactive check-ins while awake and quiet: off | sometimes (~3 h) | often (~90 min)            // agents may use Mac apps outside Chrome (Accessibility, mouse, keyboard), after asking
   anthropicApiKey: '',
   anthropicModel: 'claude-sonnet-5-5',
@@ -197,6 +198,7 @@ function sanitize(cfg) {
   cfg.reactorAgent = typeof cfg.reactorAgent === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(cfg.reactorAgent.trim()) ? cfg.reactorAgent.trim() : '';
   cfg.userName = typeof cfg.userName === 'string' ? cfg.userName.trim().slice(0, 40) : '';
   cfg.voiceMuted = cfg.voiceMuted === true;
+  cfg.startAwake = cfg.startAwake !== false;
   for (const k of ['assistantSettings', 'customAssistants']) if (!cfg[k] || typeof cfg[k] !== 'object' || Array.isArray(cfg[k])) cfg[k] = {};
   for (const k of ['wakeWords', 'endWords']) {
     cfg[k] = Array.isArray(cfg[k]) ? cfg[k].filter((w) => typeof w === 'string' && w.trim()).map((w) => w.toLowerCase()) : DEFAULTS[k];
